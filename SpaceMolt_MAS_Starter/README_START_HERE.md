@@ -11,7 +11,7 @@ Extract this folder anywhere, then navigate to it (replace the example path with
 ```cmd
 cd SpaceMolt_MAS_Starter
 py -3.11 -m venv .venv
-Source .venv\Scripts\activate
+source .venv/Scripts/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip check

@@ -1,3 +1,11 @@
+
+
+# structured prompts for plan and steps
+
+# ask_llm_for_plan
+
+# ask_llm_next_action
+
 def _find_session_id(value):
     if isinstance(value, dict):
         for key, item in value.items():

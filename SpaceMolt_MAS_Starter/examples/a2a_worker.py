@@ -184,18 +184,22 @@ async def run_mission_loop(state: WorkerState, stop_event: asyncio.Event) -> Non
         print(f"[{state.role}] starting mission {mission['mission_id']}")
 
         # get role from workerstate
-        # get prompt for that role
+        # get planning prompt for that role (utils.py) 
+        # fill in the prompt (role, task, tools, constraints, etc)
 
         # ---- PSEUDOCODE for mission completion ----
-        # plan = ask_llm_for_plan(role, mission, tools) - utils.py 
+        # plan = ask_llm_for_plan(prompt) - groqplan 
         # prompt mein ek section role ka hoga jisme prompt role k hisaab se hoga
         # trajectory = []
         # for call_no in range(20):                  # max 20 LLM calls
-        #     action = ask_llm_next_action(role, plan, state.game_state, trajectory) - utils.py
+        #     get prompt for that role (utils.py) 
+        #     fill in the prompt (role, task, tools, game state, plan, constraints, trajectory etc)
+        #     action = ask_llm_next_action(prompt) - groqplan 
         #     if action is "close_task":
         #         if check_mission_really_complete(): break
         #         else: add error to trajectory; continue
-        #     validate(action); result = execute(action)
+        #     validate(action)
+        #     result = execute(action)
         #     trajectory.append(action, result)
         #     if same tool 3 times in a row: stuck -> fail mission
         # dump trajectory to trajectories/<mission_id>.json

@@ -1,0 +1,30 @@
+{
+  "group_id": "TeamSJ",
+  "pilot_usernames": ["TeamSJ-P1-A", "TeamSJ-P2-B"],
+  "starting_empire": "nebula",
+  "llm_model": "openai/gpt-oss-20b",
+  "mcp_endpoint": "https://game.spacemolt.com/mcp/v2",
+  "http_bootstrap_endpoint": "https://game.spacemolt.com/api/v2",
+
+  "agents": {
+    "miner":  {"pilot": "TeamSJ-P1-A", "host": "127.0.0.1", "port": 9999},
+    "trader": {"pilot": "TeamSJ-P2-B", "host": "127.0.0.1", "port": 9998}
+  },
+
+  "max_assessed_runtime_seconds": 28800,
+  "max_group_llm_requests": 300,
+  "max_group_input_output_tokens": 250000,
+  "max_llm_requests_per_60_seconds": 2,
+
+  "max_llm_calls_per_task": 20,
+  "max_same_tool_in_a_row": 3,
+
+  "paths": {
+    "decision_log": "logs/decision_log.jsonl",
+    "error_log_dir": "logs/errors",
+    "trajectory_dir": "trajectories",
+    "mission_log": "missions"
+  },
+
+  "safety": {"combat": false, "external_transfers": false, "unsafe_repeat_actions": false}
+}

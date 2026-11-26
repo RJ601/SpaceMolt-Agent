@@ -21,7 +21,9 @@ import argparse
 import asyncio
 import getpass
 import json
+import re
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 from starlette.applications import Starlette
@@ -38,9 +40,12 @@ from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill, 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from config import AGENTS  # {"miner": {"pilot":..., "host":..., "port":...}, ...}
+from config import AGENTS, PATHS  # {"miner": {"pilot":..., "host":..., "port":...}, ...}
+from groq_plan import structured_completion
+from scripts.evidence import record
 from tools import MCP_URL, ToolRegistry, call_mcp_tool, call_validated
-from utils import _find_session_id, _redact
+from utils import check_action_allowed
+from utils import PLAN_SCHEMA, TASK_SCHEMA, build_plan_messages, build_task_messages, _find_session_id, _redact
 
 READY_TIMEOUT = 30  # login poora hone ka max intezar (seconds)
 
@@ -183,27 +188,110 @@ async def run_mission_loop(state: WorkerState, stop_event: asyncio.Event) -> Non
         mission["status"] = "active"
         print(f"[{state.role}] starting mission {mission['mission_id']}")
 
-        # get role from workerstate
-        # get planning prompt for that role (utils.py) 
-        # fill in the prompt (role, task, tools, constraints, etc)
+        # Build the role-specific planning context from the live game state and tools.
+        role = state.role
+        tools_compact = state.registry.for_llm_compact(role)
+        plan_messages = build_plan_messages(
+            role=role, mission=mission, game_state=state.game_state, tools_compact=tools_compact
+        )
 
-        # ---- PSEUDOCODE for mission completion ----
-        # plan = ask_llm_for_plan(prompt) - groqplan 
-        # prompt mein ek section role ka hoga jisme prompt role k hisaab se hoga
-        # trajectory = []
-        # for call_no in range(20):                  # max 20 LLM calls
-        #     get prompt for that role (utils.py) 
-        #     fill in the prompt (role, task, tools, game state, plan, constraints, trajectory etc)
-        #     action = ask_llm_next_action(prompt) - groqplan 
-        #     if action is "close_task":
-        #         if check_mission_really_complete(): break
-        #         else: add error to trajectory; continue
-        #     validate(action)
-        #     result = execute(action)
-        #     trajectory.append(action, result)
-        #     if same tool 3 times in a row: stuck -> fail mission
-        # dump trajectory to trajectories/<mission_id>.json
-        # -------------------------------------
+        # Ask Groq for a structured plan that follows PLAN_SCHEMA.
+        plan_result = structured_completion(
+            plan_messages, PLAN_SCHEMA, schema_name="mission_plan",
+            agent=role, task_id=mission["mission_id"],
+        )
+        plan = plan_result.data
+
+        # Keep one trajectory and call budget for this mission, including replans.
+        trajectory = []
+        outcome = "failed"
+        limit = 20
+        constraints = mission.get("constraints") or {}
+        print(f"[{role}] plan: {plan['objective_summary']}")
+
+        # Select one structured action per call using the current plan and trajectory.
+        for call_no in range(limit):
+
+            task_messages = build_task_messages(
+                role=role, mission=mission, plan=plan, game_state=state.game_state,
+                trajectory=trajectory, tools_compact=tools_compact,
+                call_number=call_no, max_calls=limit)
+            
+            action_result = structured_completion(
+                task_messages, TASK_SCHEMA, schema_name="mission_action",
+                agent=role, task_id=mission["mission_id"],
+            )
+            action = action_result.data
+
+            # Treat close_task as a request; only SpaceMolt can confirm completion.
+            if action["action_type"] == "close_task":
+                completion = await call_validated(
+                    state.registry, "spacemolt",
+                    {"action": "complete_mission", "mission_id": mission["mission_id"]},
+                    session_id=state.session_id, mcp_session=state.mcp_session)
+                if not completion["is_error"]:
+                    outcome = "completed"
+                    break
+                trajectory.append({"action": action, "result": completion})
+                continue
+
+            # Enforce mission constraints and reject malformed tool actions before execution.
+            """
+            constraint_error = check_action_allowed(action, constraints, trajectory)
+            if constraint_error:
+                result = {"is_error": True, "content": [constraint_error]}
+                trajectory.append({"action": action, "result": result, "executed": False})
+                continue
+            """
+
+            tool_name = action.get("tool_name")
+            tool_arguments = action.get("tool_arguments")
+            if not isinstance(tool_name, str) or not isinstance(tool_arguments, dict):
+                trajectory.append({"action": action, "result": {"is_error": True, "content": ["missing tool fields"]}})
+                continue
+
+            # Three consecutive selections of one tool mean the plan is stuck.
+            previous_tools = [
+                entry["action"].get("tool_name")
+                for entry in trajectory
+                if entry.get("executed") is True
+            ]
+            if len(previous_tools) >= 2 and previous_tools[-2:] == [tool_name, tool_name]:
+                result = {"is_error": True, "content": ["stuck: same tool selected three times in a row"]}
+                trajectory.append({"action": action, "result": result, "executed": False})
+                replan_messages = build_plan_messages(
+                    role=role, mission=mission, game_state=state.game_state,
+                    tools_compact=tools_compact, trajectory=trajectory,
+                )
+                plan_result = structured_completion(
+                    replan_messages, PLAN_SCHEMA, schema_name="mission_replan",
+                    agent=role, task_id=mission["mission_id"],
+                )
+                plan = plan_result.data
+                continue
+            
+            # Validate arguments, inject the worker's session ID, execute, and record the result.
+            result = await call_validated(
+                state.registry, tool_name, tool_arguments,
+                session_id=state.session_id, mcp_session=state.mcp_session,
+            )
+            trajectory.append({"action": action, "result": result, "executed": True})
+
+            # record() creates the missing file and parent directory, and stamps each JSONL event with UTC time_utc.
+            record(
+                "tool.result", agent=role, task_id=mission["mission_id"],
+                data={"tool": tool_name, "arguments": tool_arguments, "result": result},
+                path=PATHS["decision_log"],
+            )
+
+        # Dump the trajectory to the configured directory after the loop, using a safe filename.
+        # Replace every character except ASCII letters, digits, "_" and "-" with "_".
+        safe_mission_id = re.sub(r"[^A-Za-z0-9_-]", "_", str(mission["mission_id"]))
+        trajectory_path = Path(PATHS["trajectory_dir"]) / f"{safe_mission_id}.json"
+        trajectory_path.parent.mkdir(parents=True, exist_ok=True)
+        with trajectory_path.open("w", encoding="utf-8") as trajectory_file:
+            json.dump(_redact(trajectory), trajectory_file, ensure_ascii=False, indent=2)
+
         await asyncio.sleep(1)  # placeholder, asli kaam ki jagah
 
         mission["status"] = outcome

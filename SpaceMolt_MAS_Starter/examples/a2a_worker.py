@@ -22,6 +22,7 @@ import asyncio
 import getpass
 import json
 import re
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -167,6 +168,7 @@ async def run_game_session(state: WorkerState, stop_event: asyncio.Event) -> Non
         # it, and release anyone waiting on `ready` so they can see the error.
         state.error = str(exc)
         print(f"[{state.role}] STARTUP FAILED: {exc}")
+        traceback.print_exception(type(exc), exc, exc.__traceback__)
         state.ready.set()
 
 async def run_mission_loop(state: WorkerState, stop_event: asyncio.Event) -> None:
@@ -196,9 +198,13 @@ async def run_mission_loop(state: WorkerState, stop_event: asyncio.Event) -> Non
         )
 
         # Ask Groq for a structured plan that follows PLAN_SCHEMA.
-        plan_result = structured_completion(
-            plan_messages, PLAN_SCHEMA, schema_name="mission_plan",
-            agent=role, task_id=mission["mission_id"],
+        plan_result = await asyncio.to_thread(
+            structured_completion,
+            plan_messages,
+            PLAN_SCHEMA,
+            schema_name="mission_plan",
+            agent=role,
+            task_id=mission["mission_id"],
         )
         plan = plan_result.data
 
@@ -217,9 +223,13 @@ async def run_mission_loop(state: WorkerState, stop_event: asyncio.Event) -> Non
                 trajectory=trajectory, tools_compact=tools_compact,
                 call_number=call_no, max_calls=limit)
             
-            action_result = structured_completion(
-                task_messages, TASK_SCHEMA, schema_name="mission_action",
-                agent=role, task_id=mission["mission_id"],
+            action_result = await asyncio.to_thread(
+                structured_completion,
+                task_messages,
+                TASK_SCHEMA,
+                schema_name="mission_action",
+                agent=role,
+                task_id=mission["mission_id"],
             )
             action = action_result.data
 
@@ -263,9 +273,13 @@ async def run_mission_loop(state: WorkerState, stop_event: asyncio.Event) -> Non
                     role=role, mission=mission, game_state=state.game_state,
                     tools_compact=tools_compact, trajectory=trajectory,
                 )
-                plan_result = structured_completion(
-                    replan_messages, PLAN_SCHEMA, schema_name="mission_replan",
-                    agent=role, task_id=mission["mission_id"],
+                plan_result = await asyncio.to_thread(
+                    structured_completion,
+                    replan_messages,
+                    PLAN_SCHEMA,
+                    schema_name="mission_replan",
+                    agent=role,
+                    task_id=mission["mission_id"],
                 )
                 plan = plan_result.data
                 continue

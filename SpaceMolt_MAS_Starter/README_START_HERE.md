@@ -43,20 +43,28 @@ python examples/mcp_discover.py
 Expected: tool names and tool input schemas. In MCP SDK v2, `streamable_http_client` yields `(read, write)` and `Tool.input_schema` is the correct attribute. The example does not log in or move your pilot. Discover actual action parameters; do not invent parameter names.
 
 ## 5. Test A2A with separate worker processes
-Open three Anaconda Prompt windows. Activate `.venv` in each.
+Open three terminal windows and activate `.venv` in each.
 
-**Window A:** `python examples\a2a_worker.py --role mining --port 9999`
+**Window A:** `python examples\a2a_worker.py --role miner`
 
-**Window B:** `python examples\a2a_worker.py --role trading --port 9998`
+**Window B:** `python examples\a2a_worker.py --role trader`
 
-**Window C:**
+Worker ports are read from `examples\config.json`; do not pass `--port`.
 
+**Window C (read-only connection check):**
 ```cmd
-python examples\a2a_client.py --url http://127.0.0.1:9999
-python examples\a2a_client.py --url http://127.0.0.1:9998
+python examples\a2a_client.py --check-only
 ```
 
-Expected: the clients discover each worker's Agent Card and receive `TASK_STATE_COMPLETED` with `acknowledged_only`. **No mining/trading occurs in this demo.** Ctrl+C stops each server. Students build the real orchestration themselves.
+This connects to both workers and prints their available metrics; it does not assign missions and does not require a Groq key.
+
+To run one mission per worker, set `GROQ_API_KEY` in all three terminal windows, then run this once in Window C:
+
+```cmd
+python examples\a2a_client.py
+```
+
+The client creates and monitors both missions. **This run can perform in-game actions.** Ctrl+C stops each worker server.
 
 ## 6. Test Groq planning (optional provider)
 Use a **new, private** Groq key from https://console.groq.com/keys . Do not paste it into your submission or screenshot. Example for a local terminal: `set /p GROQ_API_KEY=Enter key:` (input is visible; hide your terminal when recording). Run:

@@ -2,7 +2,19 @@
 # structured prompts for plan and steps
 
 import json
+import re
 from typing import Any
+
+SENSITIVE_KEYS = {
+    "password",
+    "api_key",
+    "token",
+    "registration_code",
+    "session_id",
+    "authorization",
+    "secret",
+    "cookie",
+}
 
 # ---------------------------------------------------------------------------
 # Role-specific system prompt snippets
@@ -398,6 +410,8 @@ def build_task_messages(
         "Rules:\n"
         "- Pick the NEXT logical action from the plan, adapting if earlier "
         "  steps produced unexpected results.\n"
+        "- Use only parameter names shown for the selected tool; never invent arguments.\n"
+        "- If a tool result has is_error=true, correct the call from its error; do not repeat it unchanged.\n"
         "- Never include session_id in tool_arguments.\n"
         "- If the mission is truly complete, use action_type 'close_task'.\n"
         "- Do NOT close_task unless the objective is verifiably done.\n"
@@ -410,12 +424,12 @@ def build_task_messages(
     #      system += "\n".join(constraint_rules) + "\n"
 
     if mission_constraints:
-    system += (
-        "\nMission constraints (JSON, exactly as received):\n"
-        "```json\n"
-        f"{json.dumps(mission_constraints, ensure_ascii=False, indent=2)}\n"
-        "```\n"
-    )
+        system += (
+            "\nMission constraints (JSON, exactly as received):\n"
+            "```json\n"
+            f"{json.dumps(mission_constraints, ensure_ascii=False, indent=2)}\n"
+            "```\n"
+        )
 
     system += "\nReply with ONLY a JSON object matching the required schema."
 

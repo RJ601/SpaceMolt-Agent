@@ -172,6 +172,10 @@ def find_number(obj: Any, key: str, depth: int = 0) -> float | None:
             if found is not None:
                 return found
     elif isinstance(obj, str):  # plain-text status: "credits: 1,250"
+        if key.lower() == "credits":
+            m = re.search(r"^\s*[^|\r\n]*\|\s*(\d[\d,]*)\s*cr\s*\|", obj, re.IGNORECASE)
+            if m:
+                return int(m.group(1).replace(",", ""))
         m = re.search(rf"\b{re.escape(key)}\b[\"'\s:=]+(\d[\d,]*)", obj, re.IGNORECASE)
         if m:
             return int(m.group(1).replace(",", ""))

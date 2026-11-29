@@ -44,7 +44,7 @@ from mcp.client.streamable_http import streamable_http_client
 from config import AGENTS, PATHS  # {"miner": {"pilot":..., "host":..., "port":...}, ...}
 from groq_plan import structured_completion
 from scripts.evidence import record
-from tools import MCP_URL, ToolRegistry, call_mcp_tool, call_validated
+from tools import MCP_URL, ToolRegistry, ToolRegistryError, call_mcp_tool, call_validated
 from utils import check_action_allowed
 from utils import PLAN_SCHEMA, TASK_SCHEMA, build_plan_messages, build_task_messages, _find_session_id, _redact
 
@@ -362,8 +362,13 @@ class Worker(AgentExecutor):
         if self.state.error:
             return await fail(f'Worker startup failed: {self.state.error}')
 
-        # Taaza game data
-        await refresh_game_data(self.state)
+        # Client polling must not issue MCP status calls while a mission is
+        # using the same session; refresh only when the worker is idle.
+        if self.state.current_mission is None and self.state.queue.empty():
+            try:
+                await refresh_game_data(self.state)
+            except ToolRegistryError as exc:
+                return await fail(f'Could not refresh worker state from MCP: {exc}')
 
         # Client ko state + missions + apni queue ki halat bhi bhejo,
         # taake woh poll karke dekh sake ke worker kya kar raha hai
